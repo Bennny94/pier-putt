@@ -22,7 +22,7 @@ Also: Today's three (the same three holes for everyone each day), weather to pic
 - `src/js/balls.js` the balls to unlock
 - `src/thumbs.webp` the hole pictures: remake with `test/thumbs.js`, then `test/jointhumbs.py`
 - `test/build.sh` makes `claude/`, the copy of the game for the Claude page (made from `src`, so it isn't kept here)
-- `src/index.html` loads its files with `?v=2`: raise the number with each update, so phones fetch the new files instead of old saved ones
+- `src/index.html` loads its files with `?v=3`: raise the number with each update, so phones fetch the new files instead of old saved ones
 - `src/js/config.js` relay addresses and the multiplayer switch
 - `test/` automated play with real touch events: `solo3.js`, `feat.js`, `edges.js`, `pass.js`, `multi.js` (needs a local mosquitto), `wx.js` (weather), `tro.js` (trophies), `room.js` (joining on the Claude page), `knock.js`, `knock2.js` and `passknock.js` (balls colliding), `oldnew.js` (an older copy in the same game), `watch.js` (the replay), `close.js` (each hole seen up close), `bots.js`
 
