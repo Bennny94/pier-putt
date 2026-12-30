@@ -22,11 +22,17 @@ Also: Today's three (the same three holes for everyone each day), weather to pic
 - `src/js/balls.js` the balls to unlock
 - `src/thumbs.webp` the hole pictures: remake with `test/thumbs.js`, then `test/jointhumbs.py`
 - `test/build.sh` makes `claude/`, the copy of the game for the Claude page (made from `src`, so it isn't kept here)
+- `src/index.html` loads its files with `?v=2`: raise the number with each update, so phones fetch the new files instead of old saved ones
 - `src/js/config.js` relay addresses and the multiplayer switch
-- `test/` automated play with real touch events: `solo3.js`, `feat.js`, `edges.js`, `pass.js`, `multi.js` (needs a local mosquitto), `wx.js` (weather), `tro.js` (trophies), `room.js` (joining on the Claude page), `watch.js` (the replay), `close.js` (each hole seen up close), `bots.js`
+- `test/` automated play with real touch events: `solo3.js`, `feat.js`, `edges.js`, `pass.js`, `multi.js` (needs a local mosquitto), `wx.js` (weather), `tro.js` (trophies), `room.js` (joining on the Claude page), `knock.js`, `knock2.js` and `passknock.js` (balls colliding), `oldnew.js` (an older copy in the same game), `watch.js` (the replay), `close.js` (each hole seen up close), `bots.js`
 
 ## Playing together
 There is no server of our own. Each phone keeps a card (nickname, scores, ball position) under a topic made from the game code on two free public relays, and cards expire after six hours. Anyone who guesses a code could join, so nicknames shouldn't be private.
+
+## Balls
+Anyone can choose their ball in the lobby, from the pause menu or on the card after a hole. In a game with others the classic takes the player's colour, and any other ball gets a ring in it.
+
+Whoever sets up a game picks whether balls pass through each other (the default) or collide. Each phone looks after its own ball: the phone whose ball is rolling sees the knock, bounces its own ball and tells the other phone, which moves the ball that was hit. A knock costs its owner nothing, a ball knocked into the water goes back, and one knocked in counts with the strokes so far but wins no stars. A ball still on the tee can't be hit.
 
 ## Made with
 three.js 0.187.0 (MIT), MQTT.js 5.18.1 (MIT) and qrcode-generator 2.0.4 (MIT), all in `src/vendor` with their licences. The lettering is Figtree and Sansita from Google Fonts (SIL Open Font Licence). Every model, texture, sound and tune is made in code, so there are no picture or sound files.

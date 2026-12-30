@@ -19,9 +19,14 @@
   const store = { get() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }, set(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {} } };
   const prefs = store.get(); prefs.bests = prefs.bests || {}; prefs.holes = prefs.holes || {}; prefs.tro = prefs.tro || {}; // best rounds by course, best strokes by hole
   const starsOf = (h, n = prefs.holes[h.id]) => (!n ? 0 : n === 1 || n < h.par ? 3 : n === h.par ? 2 : 1), stars = () => ALL.reduce((a, h) => a + starsOf(h), 0), skin = () => { const b = PP.BALLS.find((q) => q.id === prefs.ball); return b && b.need <= stars() ? b : PP.BALLS[0]; };
+  // How a ball looks: alone it is just the ball; together, a chosen ball gets a ring in its player's colour, and the classic is that colour all over
+  const look = (c, id) => (id && id !== "classic" && PP.BALLS.some((q) => q.id === id) ? { color: "#ffffff", style: id, ring: PP.COLORS[c] } : { color: PP.COLORS[c], style: undefined });
+  const mine = () => (S.mode === "solo" ? { color: "#ffffff", style: skin().id } : look(Math.max(0, S.color), S.players ? S.players[S.turn].ball2 : skin().id));
+  // Do balls knock into each other? Everyone in a shared game goes by the game's own setting
+  const bumps = () => (S.players ? !!S.bumps : S.mode === "multi" && net && net.meta ? (net.meta.b !== undefined ? !!net.meta.b : [...net.players.values()].some((p) => p.bp === 2)) : false);
   // S.hole counts within the course being played. In "pass" mode S holds whoever's turn it is, and S.players everyone.
   const S = { phase: "home", mode: "solo", course: "front", code: "", pid: "", name: prefs.name || "", color: 0, round: 1, hole: 0, strokes: 0, scores: [], players: null, turn: 0 };
-  let ball = null, net = null, aim = null, drag = null, sheet = "", sheetArg = null, splashT = 0, holedT = 0, dropT = 0, turnT = 0, simT = 0, lastSent = 0, sentX = 0, sentY = 0, hintT = 0, picked = "front";
+  let ball = null, net = null, aim = null, drag = null, sheet = "", sheetArg = null, splashT = 0, holedT = 0, dropT = 0, turnT = 0, simT = 0, sentOff = false, lastSent = 0, sentX = 0, sentY = 0, hintT = 0, picked = "front";
   let scene; // the 3D view, or the flat drawing on a phone that can't do 3D
   try { if (!G.THREE || /[?&]flat/.test(location.search)) throw 0; scene = new PP.View($("course")); } catch (e) { if (e) console.warn("3D is off:", e.message || e); const c = $("course"), n = c.cloneNode(); c.replaceWith(n); scene = new PP.Scene(n); }
   const list = () => (/^\d+$/.test(S.course) ? [+S.course] : (daySpec(S.course) || COURSES[S.course] || COURSES.front).list), count = () => list().length, H = (i) => ALL[list()[i === undefined ? S.hole : i]] || ALL[0], parOf = (n) => list().slice(0, n).reduce((a, i) => a + ALL[i].par, 0);
@@ -41,12 +46,12 @@
   const flat = (b) => (b && b.st ? b.st.flatMap((s) => [Math.round(s[0] * 10) / 10, Math.round(s[1] * 10) / 10]) : undefined); // the page's storage may not take lists inside lists
   function save() {
     prefs.name = S.name; stash();
-    prefs.game = S.phase === "home" ? null : { v: 3, at: Date.now(), mode: S.mode, course: S.course, code: S.code, pid: S.pid, color: S.color, round: S.round, hole: S.hole, strokes: S.strokes, scores: S.scores, phase: S.phase, x: ball && ball.sx, y: ball && ball.sy, bl: ball && ball.blown, st: flat(ball), turn: S.turn, players: S.players && S.players.map((p) => ({ name: p.name, color: p.color, scores: p.scores, strokes: p.strokes, x: p.ball && p.ball.sx, y: p.ball && p.ball.sy, bl: p.ball && p.ball.blown, st: flat(p.ball) })) };
+    prefs.game = S.phase === "home" ? null : { v: 3, at: Date.now(), mode: S.mode, course: S.course, code: S.code, pid: S.pid, color: S.color, round: S.round, hole: S.hole, strokes: S.strokes, scores: S.scores, phase: S.phase, x: ball && ball.sx, y: ball && ball.sy, bl: ball && ball.blown, st: flat(ball), bumps: bumps() ? 1 : 0, turn: S.turn, players: S.players && S.players.map((p) => ({ name: p.name, color: p.color, ball2: p.ball2, scores: p.scores, strokes: p.strokes, x: p.ball && p.ball.sx, y: p.ball && p.ball.sy, bl: p.ball && p.ball.blown, st: flat(p.ball) })) };
     store.set(prefs); cloudSave();
   }
   // On a Claude page nothing can be kept in the browser, so someone who is signed in gets their stars kept with the page
   const cloud = { doc: null, busy: false, last: "" };
-  function merge(o) { if (!o || typeof o !== "object") return; for (const k of ["holes", "bests", "tro"]) for (const [i, v] of Object.entries(o[k] || {})) if (typeof v === "number" && !(prefs[k][i] <= v)) prefs[k][i] = v; for (const k of ["name", "ball", "mute", "noMusic", "seen", "names", "sky", "day", "days"]) if (prefs[k] === undefined || prefs[k] === "") prefs[k] = o[k]; S.name = S.name || prefs.name || ""; }
+  function merge(o) { if (!o || typeof o !== "object") return; for (const k of ["holes", "bests", "tro"]) for (const [i, v] of Object.entries(o[k] || {})) if (typeof v === "number" && !(prefs[k][i] <= v)) prefs[k][i] = v; for (const k of ["name", "ball", "mute", "noMusic", "seen", "names", "skins", "bumps", "sky", "day", "days"]) if (prefs[k] === undefined || prefs[k] === "") prefs[k] = o[k]; S.name = S.name || prefs.name || ""; }
   async function cloudOpen() {
     if (!PP.config.room || !G.claude || !G.claude.use) return; const [db, user] = await Promise.all([G.claude.use("db"), G.claude.use("user")]); if (!db || !user) return; const id = await user.id(); if (!id) return;
     const doc = db.doc(`data/users/${id}/save`), s = await doc.get(); if (s.metadata && s.metadata.fromCache && !s.exists) return; if (s.exists) { cloud.last = JSON.stringify(s.data().v || {}); const v = JSON.parse(cloud.last); merge(v); if (v.game && !prefs.game && S.phase === "home" && !sheet) { prefs.game = v.game; await Promise.race([PP.room(), new Promise((r) => setTimeout(r, 2500))]); if (S.phase === "home" && !sheet) boot(); } }
@@ -87,11 +92,14 @@
   }
   function holeDone(sunk) {
     if (S.phase !== "play") return;
-    S.strokes = Math.min(S.strokes, MAX_STROKES); S.scores[S.hole] = S.strokes; S.sunk = sunk; const h = H();
+    S.strokes = Math.min(S.strokes, MAX_STROKES); S.scores[S.hole] = S.strokes; S.sunk = sunk; const h = H(), lucky = (S.lucky = sunk && !!ball.free); // knocked in by someone else: it counts, but wins no stars
     aim = drag = null; hint("");
-    if (sunk) { snd.play("cup"); snd.play("win", S.strokes - h.par); scene.burst("party", ball.x, ball.y, PP.COLORS[S.color], ball.z); dropT = 1.1; if (S.mode !== "pass") { const had = stars(); if (!(prefs.holes[h.id] <= S.strokes)) prefs.holes[h.id] = S.strokes; const now = stars(); S.won = PP.BALLS.find((q) => q.need > had && q.need <= now) || null; const n = S.strokes; win(["first", n === 1 && "ace", n <= 2 && ["ferry", "cannon", "swing", "curling", "wells", "warps"].find((k) => k === h.id), n === 1 && h.id === "bob" && "bob", ALL.every((q) => prefs.holes[q.id]) && "tour", ALL.filter((q) => starsOf(q) === 3).length > 8 && "stars"]); } if (S.strokes === 1 && scene.fireworks) scene.fireworks(); }
+    if (sunk) { snd.play("cup"); snd.play("win", S.strokes - h.par); scene.burst("party", ball.x, ball.y, PP.COLORS[S.color], ball.z); dropT = 1.1; if (S.mode !== "pass" && !lucky) { const had = stars(); if (!(prefs.holes[h.id] <= S.strokes)) prefs.holes[h.id] = S.strokes; const now = stars(); S.won = PP.BALLS.find((q) => q.need > had && q.need <= now) || null; const n = S.strokes; win(["first", n === 1 && "ace", n <= 2 && ["ferry", "cannon", "swing", "curling", "wells", "warps"].find((k) => k === h.id), n === 1 && h.id === "bob" && "bob", ALL.every((q) => prefs.holes[q.id]) && "tour", ALL.filter((q) => starsOf(q) === 3).length > 8 && "stars"]); } if (S.strokes === 1 && !lucky && scene.fireworks) scene.fireworks(); }
     if (S.players) { stash(); banner(verdict(), `${S.players[S.turn].name}, ${plural(S.strokes)}`, S.color); if (!sunk) ball.state = "sunk"; if (S.players.some((p) => p.scores.length <= S.hole)) { turnT = 1.7; hud(); chips(); save(); return; } }
-    S.phase = "holed"; hud(); card(); save(); chips(); holedT = sunk ? 1.5 : 0.4;
+    allIn(sunk ? 1.5 : 0.4);
+  }
+  function allIn(wait) {
+    S.phase = "holed"; hud(); card(); save(); chips(); holedT = wait;
   }
   function nextHole() {
     if (S.hole + 1 < count()) return startHole(S.hole + 1);
@@ -112,22 +120,23 @@
   function stash() { const p = S.players && S.players[S.turn]; if (p) { p.strokes = S.strokes; p.scores = S.scores; } }
   function take(i) { S.turn = i; const p = S.players[i]; S.strokes = p.strokes; S.scores = p.scores; S.color = p.color; ball = p.ball; }
   function nextTurn() {
-    stash(); const n = S.players.length; for (let k = 1; k <= n; k++) { const i = (S.turn + k) % n; if (S.players[i].scores.length <= S.hole) { const same = i === S.turn; take(i); hud(); chips(); save(); if (!same) banner(S.players[i].name, "Your turn", S.color); return; } }
+    stash(); const n = S.players.length; for (let k = 1; k <= n; k++) { const i = (S.turn + k) % n; if (S.players[i].scores.length <= S.hole) { const same = i === S.turn; take(i); hud(); chips(); save(); if (!same) banner(S.players[i].name, "Your turn", S.color); if (ball.state === "loaded") hint(H().swing ? "Tap to let go" : "Tap to fire"); return; } }
+    allIn(0.4); // the last ball out there was knocked in
   }
 
   // ---------- shared games ----------
   const link = () => PP.config.page || location.origin + location.pathname + "#" + S.code;
   let canRoom = false; const canJoin = () => PP.config.multiplayer || canRoom; // a Claude page finds out a moment after it opens
   PP.room().then((r) => { canRoom = !!r; if (sheet === "friends") show("friends"); });
-  const meta = (r, st) => ({ r, st, c: S.course, v: ((net && net.meta && net.meta.v) || 0) + 1 });
+  const meta = (r, st) => ({ r, st, c: S.course, b: S.bumps ? 1 : 0, v: ((net && net.meta && net.meta.v) || 0) + 1 });
   function connect(code, creating, saved) {
     if (net) net.leave();
     S.mode = "multi"; S.players = null; S.code = code; S.pid = (saved && saved.pid) || [...crypto.getRandomValues(new Uint8Array(5))].map((v) => v.toString(16).padStart(2, "0")).join("");
     S.color = saved ? saved.color : creating ? 0 : -1;
-    if (!saved) { S.phase = creating ? "lobby" : "joining"; S.round = 1; S.scores = []; S.strokes = 0; S.hole = 0; if (creating) S.course = picked; }
+    if (!saved) { S.phase = creating ? "lobby" : "joining"; S.round = 1; S.scores = []; S.strokes = 0; S.hole = 0; if (creating) { S.course = picked; S.bumps = !!prefs.bumps; } }
     try { history.replaceState(null, "", "#" + code); } catch (e) { location.hash = code; }
-    net = new (PP.config.multiplayer ? PP.Net : PP.RoomNet)(code, S.pid, creating && { r: 1, st: 0, c: S.course, v: 1 }, {
-      players: () => { pickColor(); refresh(); }, cheer: (p, e) => { if (CHEERS[e - 1]) { toast(p.color, `${p.name}: ${CHEERS[e - 1]}`); snd.play("cheer"); } }, meta: applyMeta,
+    net = new (PP.config.multiplayer ? PP.Net : PP.RoomNet)(code, S.pid, creating && { r: 1, st: 0, c: S.course, b: S.bumps ? 1 : 0, v: 1 }, {
+      players: () => { pickColor(); refresh(); }, cheer: (p, e) => { if (CHEERS[e - 1]) { toast(p.color, `${p.name}: ${CHEERS[e - 1]}`); snd.play("cheer"); } }, hit: knocked, meta: applyMeta,
       status: (on) => { $("net").hidden = on || S.phase === "joining" || S.phase === "lobby"; refresh(); },
       missing: () => { if (S.phase === "joining") fail(`No game found with the code ${code}. Check it with whoever started the game.`); },
       unreachable: () => { if (S.phase === "joining" || S.phase === "lobby") fail("Couldn't connect. Check your signal or try another network, then try again."); },
@@ -142,10 +151,10 @@
   }
   function freeColor() { const used = new Set(net ? [...net.players.values()].map((p) => p.color) : []); for (let i = 0; i < 8; i++) if (!used.has(i)) return i; return 0; }
   function applyMeta(m) {
-    const course = COURSES[m.c] ? m.c : "front";
+    const course = COURSES[m.c] ? m.c : "front"; if (m.b !== undefined) S.bumps = !!m.b;
     if (S.phase === "joining") {
       S.phase = "lobby"; S.round = m.r; S.course = course;
-      const n = net; setTimeout(() => { if (net !== n) return; if (S.color < 0) S.color = freeColor(); S.course = COURSES[n.meta.c] ? n.meta.c : "front"; if (n.meta.st) beginRound(n.meta.r); else { card(); show("lobby"); } }, 500); // let the other cards arrive first
+      const n = net; setTimeout(() => { if (net !== n) return; if (S.color < 0) S.color = freeColor(); S.bumps = bumps(); S.course = COURSES[n.meta.c] ? n.meta.c : "front"; if (n.meta.st) beginRound(n.meta.r); else { card(); show("lobby"); } }, 500); // let the other cards arrive first
       return;
     }
     if (S.phase === "lobby") { S.course = course; refresh(); }
@@ -153,9 +162,34 @@
   }
   function card() {
     if (!net || S.color < 0) return;
-    const c = { n: S.name, c: S.color, r: S.phase === "lobby" ? 0 : S.round, h: S.hole, s: S.scores, k: S.strokes, d: S.scores.length >= count() ? 1 : 0 };
+    const c = { n: S.name, c: S.color, r: S.phase === "lobby" ? 0 : S.round, h: S.hole, s: S.scores, k: S.strokes, d: S.scores.length >= count() ? 1 : 0, b: skin().id, bp: bumps() ? 2 : 1 };
     if (ball && S.phase !== "lobby") { c.x = Math.round(ball.x); c.y = Math.round(ball.y); }
     net.setCard(c);
+  }
+  // Balls that knock into each other. Each phone looks after its own ball: the phone whose ball is rolling sees the
+  // knock, bounces its own ball at once and tells the other phone, which then moves the ball that was hit.
+  const clack = (v, x, y, z) => { snd.play("clack", v); scene.burst("kick", x, y, "", z); };
+  function knocksHere(h) {
+    const P = S.players; for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+      const a = P[i].ball, b = P[j].ball; if (!(i === S.turn ? S.strokes : P[i].strokes) || !(j === S.turn ? S.strokes : P[j].strokes)) continue; // a ball still on the tee is out of the way
+      const v = PP.knock(a, b); if (v) clack(v, (a.x + b.x) / 2, (a.y + b.y) / 2, a.z);
+    }
+  }
+  function knocksFar(h) {
+    const now = Date.now();
+    for (const p of net.players.values()) {
+      if (p.g) PP.step(h, p.g, simT);
+      if (ball.state !== "roll" || !S.strokes || !p.bp || !p.k || p.off || p.r !== S.round || p.h !== S.hole || p.bh !== S.hole || p.s.length > p.h || now - (p.hitAt || 0) < 350 || !net.here(p)) continue;
+      const moving = now - (p.movedAt || 0) < 300; if (moving && !p.g && p.id < S.pid) continue; // both rolling: one phone decides
+      const q = p.g || Object.assign(PP.newBall(h), { x: p.x, y: p.y, z: p.tz > 0 ? p.tz : PP.deckAt(h, p.x, p.y) ? PP.heightAt(h, p.x, p.y, simT) : 0, vx: moving ? p.vx || 0 : 0, vy: moving ? p.vy || 0 : 0, state: moving ? "roll" : "rest" });
+      const v = PP.knock(ball, q); if (!v) continue;
+      p.g = q; p.gAt = p.hitAt = now; net.hit(p.id, q.vx, q.vy, S.hole, S.round); lastSent = 0; clack(v, (ball.x + q.x) / 2, (ball.y + q.y) / 2, ball.z);
+    }
+  }
+  function knocked(p, d) { // someone's ball hit mine
+    if (!bumps() || S.phase !== "play" || d.h !== S.hole || d.r !== S.round || !S.strokes || !ball || !PP.solid(ball) || Date.now() - (p.hitAt || 0) < 400) return;
+    p.hitAt = Date.now(); const rest = ball.state === "rest"; PP.shove(ball, d.vx, d.vy); lastSent = 0; clack(Math.hypot(d.vx, d.vy), ball.x, ball.y, ball.z);
+    if (rest) { rec = []; toast(p.color, `${p.name} knocked your ball`); if (drag || aim) { drag = aim = null; hint("Aim again when it stops", 3); } }
   }
   const people = () => {
     if (S.players) { stash(); return S.players.map((p, i) => ({ me: i === S.turn && S.phase === "play", name: p.name, color: p.color, s: p.scores, k: p.scores.length <= S.hole ? p.strokes : 0, h: S.hole, here: true, done: p.scores.length >= count(), r: S.round })); }
@@ -189,7 +223,7 @@
     const a = rec[r.k], b = rec[Math.min(r.k + 1, rec.length - 1)], q = { ...a }, u = b.t > a.t ? Math.max(0, Math.min(1, (r.t - a.t) / (b.t - a.t))) : 0; if (Math.hypot(b.x - a.x, b.y - a.y) < 30) { q.x += (b.x - a.x) * u; q.y += (b.y - a.y) * u; q.z += (b.z - a.z) * u; }
     snd.roll(q.state === "roll" && !q.air ? Math.hypot(q.vx, q.vy) * 0.8 : 0, PP.LOOKS[h.id] && PP.LOOKS[h.id].surface);
     if (r.t >= r.end) { q.state = "sunk"; q.x = h.cup[0]; q.y = h.cup[1]; q.z = PP.lift(h, q.x, q.y); if (!r.past) { snd.play("cup"); scene.burst("party", q.x, q.y, PP.COLORS[S.color], q.z); } r.past += dt; }
-    scene.draw({ t: r.t, dt, ft: dt, me: { ball: q, color: S.mode === "solo" ? "#ffffff" : PP.COLORS[Math.max(0, S.color)], style: S.mode === "solo" ? skin().id : undefined, show: !["sunk", "splash", "pipe"].includes(q.state) && (q.state !== "loaded" || !!h.swing) }, drop: r.past ? Math.max(0, 1.1 - r.past) : 0, others: [], chase: still ? null : { yaw: r.yaw, u: Math.min(1, (r.t - r.end + r.len) / r.len) }, still });
+    scene.draw({ t: r.t, dt, ft: dt, me: { ball: q, ...mine(), show: !["sunk", "splash", "pipe"].includes(q.state) && (q.state !== "loaded" || !!h.swing) }, drop: r.past ? Math.max(0, 1.1 - r.past) : 0, others: [], chase: still ? null : { yaw: r.yaw, u: Math.min(1, (r.t - r.end + r.len) / r.len) }, still });
     if (r.past > 1.5) endWatch();
   }
   function closeSheet() { sheet = ""; $("sheetWrap").hidden = true; $("sheet").replaceChildren(); }
@@ -209,6 +243,9 @@
   function pill() { $("ballPic").replaceChildren(PP.ballIcon(skin(), 68)); $("starCount").textContent = `${stars()} of ${ALL.length * 3} stars`; }
   function weather(back = () => show("solo")) { const cur = SKIES[prefs.sky] ? prefs.sky : "fair"; return el("div", { class: "seg wx", role: "radiogroup", "aria-label": "Weather" }, Object.entries(SKIES).map(([k, v]) => { const b = btn(v[0], () => { prefs.sky = k; save(); back(); }, k === cur ? "on" : "off", "wx-" + k); b.setAttribute("role", "radio"); b.setAttribute("aria-checked", k === cur); return b; })); }
   function prizes() { return S.tro && S.tro.length ? el("div", { class: "prizes" }, S.tro.map((k) => { const q = TROPHIES.find((t) => t[0] === k); return el("div", { class: "won" }, medal(q), el("span", {}, `Trophy: ${q[1]}`)); })) : null; }
+  // Back from a sheet that can be opened from several places
+  function back() { if (S.phase === "lobby") show("lobby"); else if (S.phase === "holed" || S.phase === "results") show(S.phase); else closeSheet(); }
+  function knockSeg(on, set) { return el("div", { class: "seg wx two", role: "radiogroup", "aria-label": "When balls meet" }, [["Balls pass through", false], ["Balls collide", true]].map(([t, v]) => { const b = btn(t, () => set(v), v === on ? "on" : "off", v ? "bumpOn" : "bumpOff"); b.setAttribute("role", "radio"); b.setAttribute("aria-checked", v === on); return b; })); }
   // Which holes to play
   function courses(cur, pick) { return Object.keys(COURSES).length < 2 ? null : el("div", { class: "seg", role: "radiogroup", "aria-label": "Course" }, Object.entries(COURSES).map(([k, c]) => { const b = btn("", () => pick(k), k === cur ? "on" : "off"); b.setAttribute("role", "radio"); b.setAttribute("aria-checked", k === cur); b.append(el("b", {}, c.name), el("span", {}, prefs.bests[k] ? `Best ${prefs.bests[k]}` : `Par ${c.list.reduce((a, i) => a + ALL[i].par, 0)}`)); b.id = "course-" + k; return b; })); }
 
@@ -234,7 +271,7 @@
   }
   function verdict() {
     const d = S.strokes - H().par;
-    if (!S.sunk) return "Picked up";
+    if (!S.sunk) return "Picked up"; if (S.lucky) return "Knocked in!";
     if (S.strokes === 1) return "Hole in one!";
     return { "-3": "Albatross!", "-2": "Eagle!", "-1": "Birdie!", 0: "Par", 1: "Bogey", 2: "Double bogey" }[d] || `${d} over par`;
   }
@@ -245,21 +282,23 @@
       const grid = el("div", { class: "grid" }, ALL.map((h, i) => { const b = btn("", () => { S.mode = "solo"; S.course = String(i); S.color = 0; beginRound(1); }, "hole"), best = prefs.holes[h.id]; const pic = thumb(i); pic.append(el("b", {}, String(i + 1))); b.append(pic, el("span", {}, h.name), best ? small(starsOf(h)) : el("i", {}, `Par ${h.par}`)); return i % 9 ? [b] : [el("h3", {}, ["Front", "Back", "Island", "Frost", "Cloud"][i / 9] + " nine"), b]; }).flat());
       return [title("Play solo"), courses(picked, (k) => { picked = k; show("solo"); }), weather(), btn("Tee off", () => { S.mode = "solo"; S.course = picked; S.color = 0; beginRound(1); }, "big", "startBtn"), today(), para("Or play a single hole"), grid, btn("Back", goHome, "link")];
     },
-    balls() {
-      const n = stars(), next = PP.BALLS.find((b) => b.need > n), grid = el("div", { class: "grid" }, PP.BALLS.map((b) => { const open = b.need <= n, q = btn("", () => { prefs.ball = b.id; save(); pill(); show("balls"); }, "hole ballc" + (skin() === b ? " on" : "")); q.disabled = !open; q.append(PP.ballIcon(b, 104), el("span", {}, b.name), el("i", {}, open ? (skin() === b ? "In play" : "Choose") : `${b.need} stars`)); return q; }));
-      return [title("Your ball"), para(next ? `You have ${n} stars. ${next.need - n} more for the ${next.name.toLowerCase()} ball.` : "You have every ball there is"), grid, para("Three stars for beating par, two for par, one for getting it in"), btn(`Trophies, ${Object.keys(prefs.tro).length} of ${TROPHIES.length}`, () => show("trophies"), "big alt", "troBtn"), btn("Done", closeSheet)];
+    balls(a) { // from the start screen, in the middle of a game, or for one of the players sharing this phone
+      const me = S.players && S.phase !== "home" ? S.players[S.turn] : null, at = a.pass, cur = at ? at.skins[at.i] || "classic" : me ? me.ball2 || "classic" : skin().id;
+      const pick = (id) => { if (at) at.skins[at.i] = id; else if (me) me.ball2 = (prefs.skins = prefs.skins || [])[S.turn] = id; else { prefs.ball = id; pill(); card(); } save(); show("balls", a); };
+      const n = stars(), next = PP.BALLS.find((b) => b.need > n), grid = el("div", { class: "grid" }, PP.BALLS.map((b) => { const open = b.need <= n, on = cur === b.id, q = btn("", () => pick(b.id), "hole ballc" + (on ? " on" : "")); q.disabled = !open; q.append(PP.ballIcon(b, 104), el("span", {}, b.name), el("i", {}, open ? (on ? "In play" : "Choose") : `${b.need} stars`)); return q; }));
+      return [title(at ? `${at.names[at.i] || "Player " + (at.i + 1)}'s ball` : me ? `${me.name}'s ball` : "Your ball"), at || together() ? para("The classic takes your colour. Any other ball gets a ring in it.") : null, para(next ? `You have ${n} stars. ${next.need - n} more for the ${next.name.toLowerCase()} ball.` : "You have every ball there is"), grid, para("Three stars for beating par, two for par, one for getting it in"), btn(`Trophies, ${Object.keys(prefs.tro).length} of ${TROPHIES.length}`, () => show("trophies", a), "big alt", "troBtn"), btn("Done", () => (at ? show("pass", at) : back()), "big", "ballsDone")];
     },
-    trophies() {
-      return [title("Trophies"), el("div", { class: "grid" }, TROPHIES.map((q) => el("div", { class: "tro" + (prefs.tro[q[0]] ? "" : " shut") }, medal(q, !!prefs.tro[q[0]]), el("b", {}, q[1]), el("span", {}, q[2])))), btn("Done", closeSheet), btn("Balls", () => show("balls"), "link")];
+    trophies(a) {
+      return [title("Trophies"), el("div", { class: "grid" }, TROPHIES.map((q) => el("div", { class: "tro" + (prefs.tro[q[0]] ? "" : " shut") }, medal(q, !!prefs.tro[q[0]]), el("b", {}, q[1]), el("span", {}, q[2])))), btn("Done", () => (a.pass ? show("pass", a.pass) : back())), btn("Balls", () => show("balls", a), "link")];
     },
     friends() {
       return [title("Play with friends"), btn("Pass this phone around", () => show("pass"), "big", "passBtn"), canJoin() ? btn("Everyone on their own phone", () => show("online"), "big alt", "onlineBtn") : para(PP.config.room ? "To join from separate phones, everyone opens this page signed in to Claude, after its owner adds them in Share." : "Joining from another phone isn't available on this page."), btn("Back", goHome, "link")];
     },
     pass(a) {
-      const names = a.names || prefs.names || ["Player 1", "Player 2"], read = () => [...document.querySelectorAll(".pname")].map((i) => i.value);
-      const rows = names.map((n, i) => { const inp = el("input", { class: "pname", maxLength: 12, value: n, autocomplete: "off", "aria-label": `Name of player ${i + 1}` }); inp.addEventListener("focus", () => inp.select()); return el("div", { class: "prow" }, dot(i, 1), inp, names.length > 2 ? btn("×", () => { const v = read(); v.splice(i, 1); show("pass", { names: v }); }, "rm") : null); });
-      return [title("Pass the phone"), para("Take a putt, then hand it on"), ...rows, names.length < 6 ? btn("Add a player", () => show("pass", { names: [...read(), `Player ${names.length + 1}`] }), "big alt", "addBtn") : null, courses(picked, (k) => { picked = k; show("pass", { names: read() }); }), weather(() => show("pass", { names: read() })),
-        btn("Tee off", () => { const v = read().map((n, i) => PP.cleanName(n) || `Player ${i + 1}`); prefs.names = v; S.mode = "pass"; S.course = picked; S.players = v.map((name, i) => ({ name, color: i, scores: [], strokes: 0 })); beginRound(1); }, "big", "passGo"), btn("Back", () => show("friends"), "link")];
+      const names = a.names || prefs.names || ["Player 1", "Player 2"], skins = a.skins || (prefs.skins || []).slice(), read = () => [...document.querySelectorAll(".pname")].map((i) => i.value);
+      const rows = names.map((n, i) => { const inp = el("input", { class: "pname", maxLength: 12, value: n, autocomplete: "off", "aria-label": `Name of player ${i + 1}` }); inp.addEventListener("focus", () => inp.select()); const ico = btn("", () => show("balls", { pass: { i, names: read(), skins } }), "bpick"), id = skins[i]; ico.setAttribute("aria-label", `Choose the ball for player ${i + 1}`); if (id && id !== "classic" && PP.BALLS.some((b) => b.id === id)) { ico.append(PP.ballIcon(PP.BALLS.find((b) => b.id === id), 60)); ico.style.borderColor = PP.COLORS[i]; } else ico.append(dot(i, 1)); return el("div", { class: "prow" }, ico, inp, names.length > 2 ? btn("×", () => { const v = read(); v.splice(i, 1); skins.splice(i, 1); show("pass", { names: v, skins }); }, "rm") : null); });
+      return [title("Pass the phone"), para("Take a putt, then hand it on"), ...rows, names.length < 6 ? btn("Add a player", () => show("pass", { names: [...read(), `Player ${names.length + 1}`], skins }), "big alt", "addBtn") : null, courses(picked, (k) => { picked = k; show("pass", { names: read(), skins }); }), knockSeg(!!prefs.bumps, (v) => { prefs.bumps = v; save(); show("pass", { names: read(), skins }); }), weather(() => show("pass", { names: read(), skins })),
+        btn("Tee off", () => { const v = read().map((n, i) => PP.cleanName(n) || `Player ${i + 1}`); prefs.names = v; prefs.skins = skins; S.mode = "pass"; S.course = picked; S.bumps = !!prefs.bumps; S.players = v.map((name, i) => ({ name, color: i, ball2: skins[i], scores: [], strokes: 0 })); beginRound(1); }, "big", "passGo"), btn("Back", () => show("friends"), "link")];
     },
     online(a) {
       const name = el("input", { id: "nameIn", maxLength: 12, value: S.name, autocomplete: "off", placeholder: "Nickname", enterKeyHint: "done" });
@@ -277,19 +316,19 @@
     joining: () => [title("Joining " + S.code), para("Looking for the game…"), btn("Cancel", goHome, "link")],
     lobby() {
       const ps = people().filter((p) => p.here), go = btn("Tee off", () => { net.setMeta(meta(net.meta.r, 1)); beginRound(net.meta.r); }, "big", "goBtn"); go.disabled = !net.online;
-      return [title("Get everyone in"), para(!net.online ? "Connecting…" : PP.config.page ? "Friends open this page, choose Play with friends, and type the code" : "Friends scan this with their camera, or type the code"), ...invite(), courses(S.course, (k) => { S.course = picked = k; net.setMeta(meta(net.meta.r, 0)); show("lobby"); }),
+      return [title("Get everyone in"), para(!net.online ? "Connecting…" : PP.config.page ? "Friends open this page, choose Play with friends, and type the code" : "Friends scan this with their camera, or type the code"), ...invite(), courses(S.course, (k) => { S.course = picked = k; net.setMeta(meta(net.meta.r, 0)); show("lobby"); }), knockSeg(bumps(), (v) => { S.bumps = prefs.bumps = v; net.setMeta(meta(net.meta.r, 0)); card(); save(); show("lobby"); }), btn("Choose your ball", () => show("balls"), "big alt", "lobbyBall"),
         el("ul", { class: "people" }, ps.map((p) => el("li", {}, dot(p.color, 1), p.name))), go, btn("Leave game", goHome, "link")];
     },
     invite: () => [title("Add a friend"), para("They can join now and start from the first hole"), ...invite(), btn("Back to the game", closeSheet)],
     menu() {
-      return [title("Paused"), together() ? table() : null, btn("Keep playing", () => (S.phase === "holed" && holedT <= 0 ? show("holed") : closeSheet())), S.mode === "multi" ? btn("Add a friend", () => show("invite"), "big alt") : null, S.mode === "solo" && S.phase === "play" && S.strokes ? btn("Restart this hole", () => startHole(S.hole), "big alt", "againHole") : null,
+      return [title("Paused"), together() ? table() : null, btn("Keep playing", () => (S.phase === "holed" && holedT <= 0 ? show("holed") : closeSheet())), S.phase === "play" || !S.players ? btn(S.players ? `Change ${S.players[S.turn].name}'s ball` : "Change your ball", () => show("balls"), "big alt", "menuBall") : null, S.mode === "multi" ? btn("Add a friend", () => show("invite"), "big alt") : null, S.mode === "solo" && S.phase === "play" && S.strokes ? btn("Restart this hole", () => startHole(S.hole), "big alt", "againHole") : null,
         el("div", { class: "row" }, btn(prefs.mute ? "Sound is off" : "Sound is on", () => { prefs.mute = !prefs.mute; snd.set(!prefs.mute, !prefs.noMusic); save(); show("menu"); }, "big alt"), btn(prefs.noMusic ? "Music is off" : "Music is on", () => { prefs.noMusic = !prefs.noMusic; snd.set(!prefs.mute, !prefs.noMusic); save(); show("menu"); }, "big alt")),
         btn(S.mode === "multi" ? "Leave game" : "Quit to start", goHome, "link")];
     },
     holed() {
       const last = S.hole + 1 >= count(), h = H(), w = S.mode === "multi" && waiting(), t = sum(S.scores) - parOf(S.scores.length), one = count() === 1;
-      return [title(S.players ? h.name : verdict()), S.players || !S.sunk ? null : starRow(starsOf(h, S.strokes)), S.players ? null : para(S.sunk ? `${plural(S.strokes)} on ${h.name}, par ${h.par}` + (one || !S.hole ? "" : `. ${cap(toPar(t))} so far`) : `${MAX_STROKES} strokes is the most for one hole`), together() ? table() : null, S.won ? el("div", { class: "won" }, PP.ballIcon(S.won, 80), el("span", {}, `New ball: ${S.won.name}`), btn("Use it", () => { prefs.ball = S.won.id; S.won = null; save(); show("holed"); }, "link")) : null, prizes(), w ? para(w) : null, cheers(),
-        one ? btn("Play it again", () => beginRound(S.round + 1), "big", "againBtn") : btn(last ? "See the results" : "Next hole", nextHole, "big", "nextBtn"), one && +S.course + 1 < ALL.length ? btn(`Next: ${ALL[+S.course + 1].name}`, () => { S.course = String(+S.course + 1); beginRound(1); }, "big alt", "nextOne") : null, S.mode !== "pass" && S.sunk && rec.length > 5 && scene.kind === "3d" ? btn("Watch that putt again", watch, one ? "big alt" : "link", "watchBtn") : null, one ? btn("Choose another hole", () => { goHome(); show("solo"); }, "link") : null];
+      return [title(S.players ? h.name : verdict()), S.players || !S.sunk || S.lucky ? null : starRow(starsOf(h, S.strokes)), S.players ? null : para(S.sunk ? `${plural(S.strokes)} on ${h.name}, par ${h.par}` + (one || !S.hole ? "" : `. ${cap(toPar(t))} so far`) : `${MAX_STROKES} strokes is the most for one hole`), together() ? table() : null, S.won ? el("div", { class: "won" }, PP.ballIcon(S.won, 80), skin() === S.won ? el("span", {}, `${S.won.name} is your ball now`) : [el("span", {}, `New ball: ${S.won.name}`), btn("Use it", () => { prefs.ball = S.won.id; save(); card(); show("holed"); }, "link", "useBall")]) : null, prizes(), w ? para(w) : null, cheers(),
+        one ? btn("Play it again", () => beginRound(S.round + 1), "big", "againBtn") : btn(last ? "See the results" : "Next hole", nextHole, "big", "nextBtn"), one && +S.course + 1 < ALL.length ? btn(`Next: ${ALL[+S.course + 1].name}`, () => { S.course = String(+S.course + 1); beginRound(1); }, "big alt", "nextOne") : null, S.mode !== "pass" && S.sunk && rec.length > 5 && scene.kind === "3d" ? btn("Watch that putt again", watch, one ? "big alt" : "link", "watchBtn") : null, S.players ? null : btn("Change your ball", () => show("balls"), "link", "holedBall"), one ? btn("Choose another hole", () => { goHome(); show("solo"); }, "link") : null];
     },
     results() {
       const t = sum(S.scores), multi = together(), ps = people().filter((p) => p.r === S.round && (p.here || p.done)), all = ps.every((p) => p.done), P = parOf(count()), best = prefs.bests[S.course];
@@ -297,7 +336,7 @@
       if (multi && all && ps.length > 1) { const lo = Math.min(...ps.map((p) => sum(p.s))), win = ps.filter((p) => sum(p.s) === lo); head = win.length > 1 ? "It's a tie!" : win[0].me ? "You win!" : `${win[0].name} wins!`; }
       const again = btn("Play again", () => { if (S.mode === "multi") { const r = Math.max(net.meta ? net.meta.r : 1, S.round) + 1; net.setMeta(meta(r, 1)); beginRound(r); } else beginRound(S.round + 1); }, onward ? "big alt" : "big", "againBtn"); again.disabled = multi && !all;
       const row = (c, ...v) => el("tr", { class: c }, v.map((x) => el("td", {}, x))), solo = () => { const L = list(), rows = L.map((k, i) => { const h = ALL[k], s = S.scores[i]; return row("", h.name, String(h.par), el("span", { class: "sc" + (s < h.par ? " under" : s > h.par ? " over" : "") }, String(s))); }); return el("div", { class: "scroll cardlist" }, el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Hole"), el("th", {}, "Par"), el("th", {}, "You"))), el("tbody", {}, rows, row("me", "Total", String(P), String(t))))); };
-      return [title(head), para(multi && !all ? waiting() || "Waiting for the others" : S.mode === "multi" ? `You finished in ${plural(t)}, ${toPar(t - P)}` : S.mode === "pass" ? `Par is ${P}` : best < t ? `Your best round is ${best}` : "That's your best round"), prizes(), multi ? table() : solo(), onward ? btn(`Play the ${COURSES[onward].name.toLowerCase()}`, () => { S.course = picked = onward; beginRound(1); }, "big", "backBtn") : null, again, btn(S.mode === "multi" ? "Leave game" : "Back to start", goHome, "link")];
+      return [title(head), para(multi && !all ? waiting() || "Waiting for the others" : S.mode === "multi" ? `You finished in ${plural(t)}, ${toPar(t - P)}` : S.mode === "pass" ? `Par is ${P}` : best < t ? `Your best round is ${best}` : "That's your best round"), prizes(), multi ? table() : solo(), onward ? btn(`Play the ${COURSES[onward].name.toLowerCase()}`, () => { S.course = picked = onward; beginRound(1); }, "big", "backBtn") : null, again, S.players ? null : btn("Change your ball", () => show("balls"), "link"), btn(S.mode === "multi" ? "Leave game" : "Back to start", goHome, "link")];
     },
   };
 
@@ -352,8 +391,8 @@
     if (!ball || !scene.hole || S.phase === "home") return;
     const h = H(), balls = S.players ? S.players.map((p) => p.ball) : [ball];
     if (now - simT > 1.5 || now < simT - 0.1) { for (const b of balls) if (b.carried) b.x += PP.ferryX(h.ferry, now) - PP.ferryX(h.ferry, simT); else if (b.floe >= 0 && h.floes && !b.air) b.x += PP.floeX(h.floes[b.floe], now) - PP.floeX(h.floes[b.floe], simT); simT = now; }
-    const was = ball.state; ball.hit = 0; ball.kicked = null; ball.event = "";
-    while (simT + DT <= now) { simT += DT; if (S.phase === "play") for (const b of balls) PP.step(h, b, simT); }
+    const bump = bumps(), was = ball.state; ball.hit = 0; ball.kicked = null; ball.event = "";
+    while (simT + DT <= now) { simT += DT; if (S.phase === "play") { for (const b of balls) { PP.step(h, b, simT); if (b.free && b.state === "rest") b.free = false; } if (bump) S.players ? knocksHere(h) : knocksFar(h); } }
     if (ball.clack) { if (ball.clack > 12) snd.play("clack", ball.clack); ball.clack = 0; }
     if (ball.hit > 35) { snd.play(ball.bump === "boom" && h.slides && h.slides[0].kind === "penguin" ? "honk" : ball.bump === "stone" && h.stones ? "clack" : ball.bump, ball.hit); if (ball.kicked) { scene.kicked(ball.kicked, simT); scene.burst("kick", ball.x, ball.y, "", ball.z); } else if (ball.hit > 160) scene.burst("dust", ball.x, ball.y, "", ball.z); }
     if (ball.event) { snd.play(ball.event); if (scene.event) scene.event(ball.event, ball); }
@@ -362,15 +401,16 @@
     if (S.phase === "play") {
       if (ball.state === "sunk" && was !== "sunk") holeDone(true);
       else if (ball.state === "splash" && was !== "splash") {
-        S.strokes++; prefs.wet = (prefs.wet || 0) + 1; splashT = 0.95; scene.burst("splash", ball.x, ball.y); snd.play("splash"); if (h.seesaw) ball.saw = undefined; drag = aim = null; hint(PP.MOODS && PP.MOODS[h.mood].air ? "Off it floats! That costs one stroke" : h.mood === "lava" ? "Sizzle! That costs one stroke" : "Splash! That costs one stroke", 3); hud(); chips(); card(); save();
+        const free = ball.free; if (!free) { S.strokes++; prefs.wet = (prefs.wet || 0) + 1; } splashT = 0.95; scene.burst("splash", ball.x, ball.y); snd.play("splash"); if (h.seesaw) ball.saw = undefined; drag = aim = null; hint(free ? "Knocked in the drink! That one's free" : PP.MOODS && PP.MOODS[h.mood].air ? "Off it floats! That costs one stroke" : h.mood === "lava" ? "Sizzle! That costs one stroke" : "Splash! That costs one stroke", 3); hud(); chips(); card(); save();
       } else if (ball.state === "rest" && was === "roll") { if (S.strokes >= MAX_STROKES) holeDone(false); else { card(); save(); if (S.strokes) over(); } }
-      if (S.players) for (const p of S.players) if (p.ball !== ball && p.ball.state === "splash") PP.toSafe(h, p.ball, simT); // someone's waiting ball got wet: no penalty
+      if (S.players) for (const p of S.players) if (p.ball !== ball && p.ball.state === "splash") { if (bump) { scene.burst("splash", p.ball.x, p.ball.y); snd.play("splash"); } PP.toSafe(h, p.ball, simT); } // someone's waiting ball got wet: no penalty
+        else if (p.ball !== ball && p.ball.state === "sunk" && p.scores.length <= S.hole) { p.scores[S.hole] = Math.max(1, p.strokes); snd.play("cup"); scene.burst("party", h.cup[0], h.cup[1], PP.COLORS[p.color], p.ball.z); toast(p.color, `${p.name} was knocked in!`); chips(); save(); }
     }
     if (rec.length && rec.length < 1800 && S.phase === "play" && ball.state !== "rest" && S.mode !== "pass") { if (ball.hit > 35 || ball.event || simT - rec[rec.length - 1].t > 0.0145) rec.push({ ...ball, t: simT }); } else if (S.phase === "play" && ball.state === "splash") rec = [];
     if (dropT > 0) dropT -= dt;
     if (replay) return drawWatch(dt, h);
     if (splashT > 0 && (splashT -= dt) <= 0) { PP.toSafe(h, ball, simT); if (S.strokes >= MAX_STROKES) holeDone(false); else { card(); save(); over(); } }
-    if (turnT > 0 && (turnT -= dt) <= 0) nextTurn();
+    if (turnT > 0 && !(bump && S.players && balls.some((b) => b.state === "roll")) && (turnT -= dt) <= 0) nextTurn(); // let every ball stop first
     if (holedT > 0 && (holedT -= dt) <= 0 && S.phase === "holed") show("holed");
     if (hintT > 0 && (hintT -= dt) <= 0) $("hint").hidden = true;
     snd.roll(ball.state === "roll" && !ball.air && !sheet ? Math.hypot(ball.vx, ball.vy) : 0, PP.LOOKS[h.id] && PP.LOOKS[h.id].surface);
@@ -378,13 +418,13 @@
     skip++; if (sheet ? skip % 4 : idle(now) && skip % 2) { lag += dt; return; }
     const ddt = Math.min(0.1, dt + lag); lag = 0;
     const others = [];
-    if (S.players) S.players.forEach((p, i) => { if (i !== S.turn && !["sunk", "splash", "pipe"].includes(p.ball.state) && S.phase === "play") others.push({ id: "p" + i, x: p.ball.x, y: p.ball.y, z: p.ball.z, color: PP.COLORS[p.color], name: p.name }); });
+    if (S.players) S.players.forEach((p, i) => { if (i !== S.turn && !["sunk", "splash", "pipe"].includes(p.ball.state) && S.phase === "play") others.push({ id: "p" + i, x: p.ball.x, y: p.ball.y, z: p.ball.z, ...look(p.color, p.ball2), name: p.name }); });
     if (net) {
-      if (S.phase === "play" && now - lastSent > 0.11 && Math.hypot(ball.x - sentX, ball.y - sentY) > 0.7 && ball.state !== "splash" && ball.state !== "pipe") { lastSent = now; sentX = ball.x; sentY = ball.y; net.move(S.hole, ball.x, ball.y, ball.air ? ball.z : undefined); }
+      const off = !PP.solid(ball); if (S.phase === "play" && (off !== sentOff || (now - lastSent > 0.11 && Math.hypot(ball.x - sentX, ball.y - sentY) > 0.7 && ball.state !== "splash" && ball.state !== "pipe"))) { lastSent = now; sentX = ball.x; sentY = ball.y; sentOff = off; net.move(S.hole, ball.x, ball.y, ball.air ? ball.z : undefined, off); }
       const k = 1 - Math.exp(-ddt * 13);
-      for (const p of net.players.values()) { p.x += (p.tx - p.x) * k; p.y += (p.ty - p.y) * k; p.z += (p.tz - p.z) * k; if (p.r === S.round && p.h === S.hole && p.bh === S.hole && p.s.length <= p.h) others.push({ id: p.id, x: p.x, y: p.y, up: p.z, color: PP.COLORS[p.color], name: p.name, dim: !net.here(p) }); }
+      for (const p of net.players.values()) { if (p.g) { p.x = p.g.x; p.y = p.g.y; p.z = p.g.z; if (p.movedAt > p.gAt + 30 || Date.now() - p.gAt > 1300) p.g = null; else if (!PP.solid(p.g)) continue; } else { p.x += (p.tx - p.x) * k; p.y += (p.ty - p.y) * k; p.z += (p.tz - p.z) * k; } if (p.r === S.round && p.h === S.hole && p.bh === S.hole && p.s.length <= p.h) others.push({ id: p.id, x: p.x, y: p.y, up: p.z, ...look(p.color, p.ball), name: p.name, dim: !net.here(p) }); }
     }
-    scene.draw({ t: simT, dt: ddt, ft: dt, me: { ball, color: S.mode === "solo" ? "#ffffff" : PP.COLORS[Math.max(0, S.color)], style: S.mode === "solo" ? skin().id : undefined, show: (!["sunk", "splash", "loaded", "pipe"].includes(ball.state) || (ball.state === "loaded" && !!h.swing)) && S.phase === "play" }, drop: dropT, others, aim, still });
+    scene.draw({ t: simT, dt: ddt, ft: dt, me: { ball, ...mine(), show: (!["sunk", "splash", "loaded", "pipe"].includes(ball.state) || (ball.state === "loaded" && !!h.swing)) && S.phase === "play" }, drop: dropT, others, aim, still });
   }
 
   // ---------- start up ----------
@@ -405,9 +445,9 @@
     if (live && g.mode === "multi" && canJoin() && S.name && (!code || code === g.code)) {
       Object.assign(S, { course: g.course, round: g.round, hole: g.hole, scores: g.scores, strokes: g.strokes });
       if (g.phase === "joining" || g.phase === "lobby") { S.phase = "joining"; attract(); show("joining"); $("home").hidden = false; connect(g.code, false, { pid: g.pid, color: g.color }); S.phase = "joining"; return; }
-      connect(g.code, false, g); net.meta = { r: g.round, st: 1, c: g.course, v: 0 }; resume(g);
+      connect(g.code, false, g); net.meta = { r: g.round, st: 1, c: g.course, b: g.bumps ? 1 : 0, v: 0 }; S.bumps = !!g.bumps; resume(g);
     } else if (live && g.mode === "solo" && !code) { S.mode = "solo"; S.course = g.course; S.round = g.round; S.scores = g.scores; resume(g); }
-    else if (live && g.mode === "pass" && !code && Array.isArray(g.players) && g.players.length > 1) { S.mode = "pass"; S.course = g.course; S.round = g.round; S.players = g.players; S.turn = Math.min(g.turn | 0, g.players.length - 1); resume(g); }
+    else if (live && g.mode === "pass" && !code && Array.isArray(g.players) && g.players.length > 1) { S.mode = "pass"; S.bumps = !!g.bumps; S.course = g.course; S.round = g.round; S.players = g.players; S.turn = Math.min(g.turn | 0, g.players.length - 1); resume(g); }
     else { attract(); if (code) show("online", { code }); }
   }
   function resume(g) {
@@ -416,7 +456,7 @@
     startHole(i, g); S.strokes = g.strokes; S.scores = S.players ? S.scores : g.scores; S.phase = g.phase === "results" ? "results" : "holed"; S.sunk = S.strokes < MAX_STROKES; ball.state = "sunk"; hud(); hint(""); card(); save(); show(S.phase);
   }
   addEventListener("hashchange", () => { const c = hashCode(); if (c && c !== S.code && S.phase === "home") show("online", { code: c }); });
-  PP.game = { S, scene, COURSES, get h() { return H(); }, get ball() { return ball; }, get net() { return net; }, get sheet() { return sheet; }, get aim() { return aim; }, get simT() { return simT; } };
+  PP.game = { S, scene, COURSES, prefs, card, get h() { return H(); }, get ball() { return ball; }, get net() { return net; }, get sheet() { return sheet; }, get aim() { return aim; }, get simT() { return simT; } };
   prefs.visits = prefs.seen ? (prefs.visits | 0) + 1 : 0; pill(); layout(); requestAnimationFrame(frame);
   const hot = G.claude && G.claude.hot;
   if (hot && hot.snapshot) hot.snapshot(() => { save(); return { game: prefs.game }; });

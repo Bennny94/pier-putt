@@ -1,0 +1,25 @@
+// A freshly won ball, two rolling balls meeting, and a knock into the water. node knock2.js [room] : on relays, or on the Claude page's stand-in
+(async()=>{setTimeout(()=>{console.log("TIMEOUT");process.exit(2)},110000);const ROOM=process.argv[2]==="room";if(ROOM)process.env.ROOT="../claude";const L=require("./lib"),port=8400+(Math.random()*90|0);let pass=0,fail=0;const ok=(c,m,x)=>{c?pass++:fail++;console.log((c?"PASS ":"FAIL ")+m,c?"":JSON.stringify(x)||"");};
+if(!ROOM){const{spawn}=require("child_process"),mq=spawn("/usr/sbin/mosquitto",["-c",__dirname+"/mosq.conf"],{stdio:"ignore"});process.on("exit",()=>mq.kill());await new Promise(r=>setTimeout(r,500));}
+await L.serve(port,!ROOM);const b=await L.launch(),U=`http://127.0.0.1:${port}/golf/`;const phone=ROOM?require("./roomstub")(b,L).phone:(n)=>L.phone(b,n);
+const stars=(p,ball)=>p.evaluate(ball=>{},ball);const A=await phone("Ben","u_a"),B=await phone("Sam","u_b");
+await A.goto(U);await A.tap("#friendsBtn");await A.tap("#onlineBtn");await A.fill("#nameIn","Ben");await A.tap("#hostBtn");await A.waitForSelector("#goBtn:not([disabled])");const code=await A.textContent("#codeOut");
+ok(await A.getAttribute("#bumpOff","aria-checked")==="true","balls pass through each other unless someone picks otherwise");
+await B.goto(U);await B.tap("#friendsBtn");await B.tap("#onlineBtn");await B.fill("#nameIn","Sam");await B.fill("#codeIn",code);await B.tap("#joinBtn");await B.waitForSelector("#goBtn",{timeout:9000});
+await A.tap("#bumpOn");await B.waitForFunction(()=>document.querySelector("#bumpOn")?.getAttribute("aria-checked")==="true",null,{timeout:4000}).catch(()=>{});ok(await B.getAttribute("#bumpOn","aria-checked")==="true","the choice shows on the other phone");
+const seen=(p,n)=>p.waitForFunction(n=>[...PP.game.net.players.values()][0].ball===n,n,{timeout:4000}).then(()=>1,()=>0);
+await A.evaluate(()=>{PP.game.prefs.holes.ferry=1;});await A.tap("#goBtn");await B.waitForFunction(()=>PP.game.S.phase==="play");await A.waitForFunction(()=>PP.game.scene.introT<=0);await B.waitForFunction(()=>PP.game.scene.introT<=0);
+// put the balls where the test wants them: Sam's at rest up the lane, Ben's below it
+const put=(p,x,y,k=1)=>p.evaluate(([x,y,k])=>{const g=PP.game,b=g.ball;b.x=b.sx=x;b.y=b.sy=y;b.vx=b.vy=0;b.state="rest";b.free=false;b.z=PP.heightAt(g.h,x,y,g.simT);g.S.strokes=k;g.card();},[x,y,k]);
+const at=(p)=>p.evaluate(()=>{const g=PP.game,q=[...g.net.players.values()][0];return{x:g.ball.x,y:g.ball.y,st:g.ball.state,k:g.S.strokes,ph:g.S.phase,px:q.x,py:q.y,lucky:g.S.lucky,scores:g.S.scores,toast:document.querySelector("#toasts").textContent}});
+const still=async()=>{for(const p of[A,B])await p.waitForFunction(()=>PP.game.ball.state!=="roll"&&PP.game.ball.state!=="splash",null,{timeout:15000});await A.waitForTimeout(700);};
+
+const T=await A.evaluate(()=>PP.game.h.tee);
+// both rolling, straight at each other
+await put(A,T[0],T[1]);await put(B,T[0],T[1]-300);await A.waitForTimeout(700);await Promise.all([A.putt(-Math.PI/2,.4),B.putt(Math.PI/2,.4)]);await still();let a=await at(A),c=await at(B);ok(Math.hypot(a.px-c.x,a.py-c.y)<2&&Math.hypot(c.px-a.x,c.py-a.y)<2&&a.k===2&&c.k===2,"two rolling balls meet, and both phones agree afterwards",{a,c});ok(a.y>c.y,"they bounced back rather than passing through",{a:a.y,c:c.y});
+// a ball won in this game can be used straight away
+const cup=await A.evaluate(()=>PP.game.h.cup);await put(A,cup[0],cup[1]-60,0);await put(B,cup[0]+30,cup[1]-20,1);await A.putt(Math.PI/2,.16);await A.waitForSelector("#useBall",{timeout:9000});await A.waitForTimeout(400);await A.screenshot({path:"/tmp/s/kn_won.png"});await A.tap("#useBall");ok(await seen(B,"lifebuoy"),"a ball won in this game is put in play from the card and reaches the other phone");ok(/Lifebuoy is your ball now/.test(await A.textContent("#sheet")),"and the card says so");
+await L.playHole(B);await B.waitForSelector("#nextBtn");await A.tap("#nextBtn");await B.tap("#nextBtn");for(const p of[A,B])await p.waitForFunction(()=>PP.game.S.hole===1&&PP.game.scene.introT<=0);
+// hole 2: Sam's ball is knocked off the edge into the water
+await put(B,262,372,2);await put(A,262,440,1);await A.waitForTimeout(800);A.beforeRelease=()=>A.waitForFunction(()=>{const g=PP.game,f=g.h.ferry,x=(d)=>PP.ferryX(f,g.simT+d);return x(.4)<150&&x(1.2)<170;},null,{polling:20,timeout:9000}).catch(()=>{});await A.putt(-Math.PI/2,.5);const wet=await B.waitForFunction(()=>PP.game.ball.state==="splash",null,{timeout:6000,polling:15}).then(()=>1,()=>0);await still();c=await at(B);a=await at(A);ok(wet&&c.k===2&&Math.hypot(c.x-262,c.y-372)<2,"knocked into the water: back where it was, no stroke",{wet,c,a});ok(Math.hypot(a.px-c.x,a.py-c.y)<2,"and the other phone has it back there too",{a,c});await A.screenshot({path:"/tmp/s/kn_ferry.png"});
+ok(!A.errs.length&&!B.errs.length,"no page errors",[A.errs,B.errs]);console.log(pass,"passed",fail,"failed");process.exit(fail?1:0);})().catch(e=>{console.error(e.message.slice(0,400),e.stack.split("\n").filter(l=>/knock2.js/.test(l))[0]);process.exit(1)});

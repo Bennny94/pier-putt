@@ -18,7 +18,7 @@
     constructor(code, pid, creating, on) {
       this.code = code; this.pid = pid; this.on = on; this.creating = creating;
       this.players = new Map(); this.meta = creating || null;
-      this.base = PP.config.topic + "/" + code; this.clients = []; this.card = null; this.seq = 0; this.dead = false; this.online = false;
+      this.base = PP.config.topic + "/" + code; this.clients = []; this.card = null; this.seq = 0; this.dead = false; this.online = false; this.hits = [];
     }
     async start() {
       try { await loadLib(); } catch (e) { this.on.unreachable(); return; }
@@ -73,8 +73,9 @@
     take(sub, id, d) {
       if (sub === "meta") {
         if (!d) return;
-        const m = { r: num(d.r, 1, 999, 1) | 0, st: d.st ? 1 : 0, c: /^[a-z]{3,6}$/.test(d.c) ? d.c : "front", v: num(d.v, 0, 1e6, 0) | 0 }, newer = (a, b) => a.r - b.r || a.st - b.st || a.v - b.v;
-        if (!this.meta || newer(m, this.meta) > 0) { this.meta = m; this.on.meta(m); }
+        const m = { r: num(d.r, 1, 999, 1) | 0, st: d.st ? 1 : 0, c: /^[a-z]{3,6}$/.test(d.c) ? d.c : "front", v: num(d.v, 0, 1e6, 0) | 0 }; if (d.b === 0 || d.b === 1) m.b = d.b; else if (this.meta && this.meta.b !== undefined) m.b = this.meta.b; // an older copy of the game leaves the ball setting out: keep what we know
+        const newer = (a, b) => a.r - b.r || a.st - b.st || a.v - b.v;
+        if (!this.meta || newer(m, this.meta) > 0 || (newer(m, this.meta) === 0 && this.meta.b === undefined && m.b !== undefined)) { this.meta = m; this.on.meta(m); }
         else if (newer(m, this.meta) < 0 && Date.now() - (this.fixed || 0) > 1000) { this.fixed = Date.now(); this.all("meta", this.meta, true); } // someone was behind
         return;
       }
@@ -86,7 +87,7 @@
         if (p && q <= p.q) return;
         if (!p) { if (this.players.size >= 7) return; p = { id, seen: 0, bq: 0, x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, bh: -1 }; this.players.set(id, p); }
         p.q = q; p.name = cleanName(d.n) || "Player"; p.color = num(d.c, 0, 7, 0) | 0; p.r = num(d.r, 0, 999, 0) | 0;
-        p.h = num(d.h, 0, 44, 0) | 0; p.k = num(d.k, 0, 20, 0) | 0; p.done = d.d ? 1 : 0;
+        p.h = num(d.h, 0, 44, 0) | 0; p.k = num(d.k, 0, 20, 0) | 0; p.done = d.d ? 1 : 0; p.ball = typeof d.b === "string" && /^[a-z]{2,12}$/.test(d.b) ? d.b : ""; p.bp = num(d.bp, 0, 2, 0) | 0;
         p.s = (Array.isArray(d.s) ? d.s : []).slice(0, 45).map((v) => num(v, 1, 20, 10) | 0);
         if (typeof d.x === "number") this.place(p, d);
         if (Date.now() - q < AWAY && q - Date.now() < AWAY) p.seen = Date.now();
@@ -95,20 +96,26 @@
         const q = num(d.q, 0, 1e15, 0); if (q <= p.bq) return; p.bq = q;
         const was = this.here(p); p.seen = Date.now(); if (!was) this.on.players();
         if (typeof d.x === "number") this.place(p, d);
+        const first = p.hn === undefined; if (first) p.hn = 0; // knocks: each is sent a few times, and used once
+        const U = Array.isArray(d.u) ? d.u : []; for (let i = 0; i + 5 < U.length && i < 24; i += 6) { const u = U.slice(i, i + 6); if (u[0] !== this.pid) continue; const n = num(u[1], 0, 1e15, 0); if (n <= p.hn) continue; p.hn = n; if (!first && this.on.hit) this.on.hit(p, { vx: num(u[2], -900, 900, 0), vy: num(u[3], -900, 900, 0), h: num(u[4], 0, 44, 0) | 0, r: num(u[5], 0, 999, 0) | 0 }); }
         if (d.e && Date.now() - q < 6000 && Date.now() - (p.cheered || 0) > 700) { p.cheered = Date.now(); if (this.on.cheer) this.on.cheer(p, num(d.e, 1, 9, 1) | 0); }
       }
     }
     place(p, d) {
-      const h = num(d.h, 0, 44, 0) | 0; p.tx = num(d.x, 0, 360, 180); p.ty = num(d.y, 0, 600, 300); p.tz = num(d.z, -60, 300, 0);
+      const h = num(d.h, 0, 44, 0) | 0, at = Date.now(), dx = num(d.x, 0, 360, 180) - p.tx, dy = num(d.y, 0, 600, 300) - p.ty, dt = (at - (p.at || 0)) / 1000; p.at = at; p.off = !!d.i;
+      if (Math.hypot(dx, dy) > 0.6) { p.movedAt = at; const k = h === p.bh && dt > 0.03 && dt < 0.5 && Math.hypot(dx, dy) < 160 ? 1 / dt : 0; p.vx = dx * k; p.vy = dy * k; }
+      p.tx = num(d.x, 0, 360, 180); p.ty = num(d.y, 0, 600, 300); p.tz = num(d.z, -60, 300, 0);
       if (h !== p.bh || Math.hypot(p.tx - p.x, p.ty - p.y) > 160) { p.x = p.tx; p.y = p.ty; } p.bh = h;
     }
     here(p) { return Date.now() - p.seen < AWAY; }
     next() { return (this.seq = Math.max(this.seq + 1, Date.now())); }
     setCard(card) { this.card = Object.assign({ q: this.next() }, card); this.all("p/" + this.pid, this.card, true); this.lastBeat = Date.now(); }
     setMeta(m) { this.meta = m; this.all("meta", m, true); }
-    move(h, x, y, z) { this.pos = { z: z === undefined ? undefined : Math.round(z), h, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }; this.all("b/" + this.pid, Object.assign({ q: this.next() }, this.pos)); this.lastBeat = Date.now(); }
-    cheer(e) { if (this.card) this.all("b/" + this.pid, Object.assign({ q: this.next() }, this.pos, { e })); }
-    beat() { if (!this.card) return; this.lastBeat = Date.now(); this.all("b/" + this.pid, Object.assign({ q: this.next() }, this.pos)); }
+    extra() { this.hits = this.hits.filter((q) => Date.now() - q.at < 1500); return this.hits.length ? { u: this.hits.slice(-4).flatMap((q) => q.u) } : null; }
+    hit(to, vx, vy, h, r) { this.hitN = Math.max((this.hitN || 0) + 1, Date.now()); this.hits.push({ at: Date.now(), u: [to, this.hitN, Math.round(vx), Math.round(vy), h, r] }); for (const ms of [0, 250, 700]) setTimeout(() => this.dead || this.beat(), ms); }
+    move(h, x, y, z, off) { this.pos = { i: off ? 1 : undefined, z: z === undefined ? undefined : Math.round(z), h, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }; this.all("b/" + this.pid, Object.assign({ q: this.next() }, this.pos, this.extra())); this.lastBeat = Date.now(); }
+    cheer(e) { if (this.card) this.all("b/" + this.pid, Object.assign({ q: this.next() }, this.pos, this.extra(), { e })); }
+    beat() { if (!this.card) return; this.lastBeat = Date.now(); this.all("b/" + this.pid, Object.assign({ q: this.next() }, this.pos, this.extra())); }
     tick() {
       if (Date.now() - this.lastBeat > BEAT) this.beat();
       let sig = ""; for (const p of this.players.values()) sig += p.id + this.here(p);

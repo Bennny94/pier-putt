@@ -120,8 +120,18 @@
   function kickOff(b) { b.state = "roll"; b.age = 0; b.spun = 0; b.pt = 0; b.px = b.x; b.py = b.y; }
   function strike(b, angle, power) {
     const v = 40 + (VMAX - 40) * Math.pow(Math.min(1, Math.max(0, power)), 1.25);
-    b.vx = Math.cos(angle) * v; b.vy = Math.sin(angle) * v; b.vz = 0;
+    b.vx = Math.cos(angle) * v; b.vy = Math.sin(angle) * v; b.vz = 0; b.free = false;
     kickOff(b);
+  }
+  // Two balls meeting. Returns how hard they met, or 0. A resting ball that gets moved is marked free: what happens next isn't its owner's doing.
+  function shove(b, vx, vy) { if (b.state === "rest") { b.free = true; b.vz = 0; kickOff(b); } const v = Math.hypot(vx, vy), k = v > VMAX ? VMAX / v : 1; b.vx = vx * k; b.vy = vy * k; b.age = 0; }
+  const solid = (b) => b.state === "rest" || b.state === "roll";
+  function knock(a, b) {
+    if (!solid(a) || !solid(b) || (a.state === "rest" && b.state === "rest")) return 0;
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy); if (d >= 2 * R || d < 0.01 || Math.abs((a.z || 0) - (b.z || 0)) > R * 1.3) return 0;
+    const nx = dx / d, ny = dy / d, rel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny; if (rel <= 0) return 0;
+    if (rel < 9) { const m = a.state === "roll" ? a : b, s = a.state === "roll" ? 1 : -1; m.vx -= s * rel * nx; m.vy -= s * rel * ny; return 0; } // just leaning on it
+    const j = rel * 0.94, av = [a.vx - j * nx, a.vy - j * ny], bv = [b.vx + j * nx, b.vy + j * ny]; shove(a, ...av); shove(b, ...bv); return rel;
   }
   function fire(h, b, t) {
     if (b.state !== "loaded") return false;
@@ -311,5 +321,5 @@
   function toSafe(h, b, t) { b.saw = undefined; b.wet = false; b.floe = -1; if (h.seesaw) h.seesaw.k = seesawUp(h.seesaw, b.sy); b.x = b.sx; b.y = b.sy; b.vx = b.vy = b.vz = 0; b.state = "rest"; b.air = b.carried = b.shot = b.turning = false; b.z = heightAt(h, b.x, b.y, t || 0); }
 
   PP.mod = { roll: 1, wx: 0, sky: "" }; PP.skyOf = (h) => (PP.mod.sky === "night" ? (/lava|space/.test(h.mood) ? h.mood : /sky|sunset/.test(h.mood) ? "starlit" : "night") : PP.mod.sky === "rain" && !/snow|frost|aurora|sky|sunset|space/.test(h.mood) ? "rain" : h.mood); // the day's twist: how fast the greens are, and a breeze across them
-  Object.assign(PP, { R, CUP, VMAX, DT, WALL, SEA, MAX_STROKES, inPoly, inRect, smooth, ferryX, sweepAngle, tiltOf, seaLevel, tentacle, cannonAngle, bridgeUp, swingAt, turtleUp, onTurtle, jetOn, jetSoon, flowAt, liftZ, floeX, onFloe, gondolaAt, gustAt, seesawUp, boulderAt, ringAngle, slideX, tableAngle, lift, heightAt, deckAt, overFerry, prepare, newBall, strike, fire, step, toSafe });
+  Object.assign(PP, { R, CUP, VMAX, DT, WALL, SEA, MAX_STROKES, inPoly, inRect, smooth, ferryX, sweepAngle, tiltOf, seaLevel, tentacle, cannonAngle, bridgeUp, swingAt, turtleUp, onTurtle, jetOn, jetSoon, flowAt, liftZ, floeX, onFloe, gondolaAt, gustAt, seesawUp, boulderAt, ringAngle, slideX, tableAngle, lift, heightAt, deckAt, overFerry, prepare, newBall, strike, shove, solid, knock, fire, step, toSafe });
 })(typeof window !== "undefined" ? window : globalThis);
