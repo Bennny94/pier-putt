@@ -1,0 +1,3 @@
+// Holes 1 and 3 must play exactly as before
+require("/tmp/physics.old.js");const A={...globalThis.PP};delete globalThis.PP;require("../src/js/physics.js");const B=globalThis.PP;let s=5,n=0,d=0;const r=()=>(s=(s*16807)%2147483647)/2147483647;
+for(const H of[0,2])for(let g=0;g<1500;g++){let a=A.newBall(A.HOLES[H]),b=B.newBall(B.HOLES[H]),t=r()*50;for(let k=0;k<3&&a.state==="rest";k++){const an=r()*6.28,p=r();A.strike(a,an,p);B.strike(b,an,p);while(a.state==="roll"){t+=A.DT;A.step(A.HOLES[H],a,t);B.step(B.HOLES[H],b,t);if(a.x!==b.x||a.y!==b.y||a.state!==b.state){d++;break;}}n++;}}console.log(n,"shots on holes 1 and 3, different from before:",d);

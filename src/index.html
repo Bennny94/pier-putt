@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pier Putt</title>
+<meta name="claude:search" content="Pier Putt is a nine-hole 3D mini golf game for a phone browser. You drag back and let go to putt around a harbour: a moving ferry, bouncy buoys, a sandcastle, a tide that covers the path, a cannon, a leaning ship, a lighthouse and a kraken. Bright cartoon look with sea, wooden decks, sound and music. Also called crazy golf, minigolf or putt-putt.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#1597b4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pier Putt">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231597b4'/%3E%3Cpath d='M26 52V10l26 10-26 11' fill='%23ff5a3c'/%3E%3Cpath d='M26 54V9' stroke='%23fff' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='42' cy='48' r='8' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;600;700&family=Sansita:ital,wght@1,800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="course" aria-label="Mini golf course"></canvas>
+
+<div id="hud" hidden>
+  <div class="bar">
+    <div class="where"><b id="holeName"></b><span id="holePar"></span></div>
+    <div class="strokes"><b id="strokes">0</b><span id="strokeWord">strokes</span></div>
+    <button id="menuBtn" class="round" aria-label="Menu"><i></i><i></i><i></i></button>
+  </div>
+  <div id="chips"></div>
+  <div id="toasts"></div>
+</div>
+<p id="hint" hidden></p>
+<div id="banner" hidden></div>
+<div id="coach" hidden aria-hidden="true"><i></i></div>
+<p id="net" role="status" hidden>Reconnecting…</p>
+
+<main id="home" class="screen">
+  <svg class="scene" viewBox="0 0 400 640" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3cc0cf"/><stop offset=".62" stop-color="#bdeae2"/><stop offset="1" stop-color="#fff0cf"/></linearGradient>
+    <linearGradient id="tw" x1="0" x2="1"><stop offset=".45" stop-color="#fffaf0"/><stop offset="1" stop-color="#d3bfae"/></linearGradient><linearGradient id="tr" x1="0" x2="1"><stop offset=".45" stop-color="#ff5a3c"/><stop offset="1" stop-color="#b9361f"/></linearGradient></defs>
+    <rect x="-300" y="-400" width="1000" height="860" fill="url(#sky)"/>
+    <circle cx="92" cy="330" r="46" fill="#ffd04a"/><circle cx="92" cy="330" r="66" fill="#ffd04a" opacity=".25"/>
+    <g fill="#fff" opacity=".85"><path d="M20 262q8-22 32-18 14-24 42-10 22-8 30 14 18 0 18 14z"/><path d="M172 218q6-14 22-11 10-16 28-7 16-5 20 10 12 0 12 8z"/></g>
+    <g fill="none" stroke="#0b4458" stroke-width="3" stroke-linecap="round"><path d="M150 290q8-9 14 0 7-9 15-1"/><path d="M196 306q6-7 11 0 5-7 11-1"/></g>
+    <path d="M-300 392H700V700H-300z" fill="#1597b4"/><path d="M-300 392H700v26q-90 14-180 0t-180 0-180 0-180 0-160 0z" fill="#45b3bd"/>
+    <path d="M56 392h72l-14 16H70z" fill="#ffe59a" opacity=".8"/>
+    <path d="M238 402q14-34 60-36 60-2 86 36z" fill="#5fbf6b"/><path d="M228 408q70-20 172-4v16H228z" fill="#8a5a34"/>
+    <path d="M286 372l9-150h38l9 150z" fill="url(#tw)"/><path d="M288.5 330l2.200-36h46.600l2.200 36zM292.800 258l2.200-36h38l2.200 36z" fill="url(#tr)"/><path d="M286 372l1-14h54l1 14z" fill="url(#tr)"/>
+    <rect x="287" y="214" width="54" height="8" rx="3" fill="#0b4458"/><rect x="299" y="188" width="30" height="26" fill="#ffe07a"/><path d="M299 188h4v26h-4zM312 188h4v26h-4zM325 188h4v26h-4z" fill="#0b4458"/><path d="M293 190q21-32 42 0z" fill="#ff5a3c"/><circle cx="314" cy="170" r="4" fill="#0b4458"/>
+    <rect x="308" y="342" width="13" height="30" rx="6" fill="#0b4458"/>
+    <g transform="translate(0 -30)"><path d="M40 432h96l-16 30H60z" fill="#ff5a3c"/><path d="M38 426h100l-4 10H42z" fill="#fffaf0"/><path d="M88 426V352" stroke="#8a5a34" stroke-width="5"/><path d="M93 356l36 62H93z" fill="#fffaf0"/><path d="M83 366l-28 52h28z" fill="#ffb52e"/></g>
+    <g fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" opacity=".7"><path d="M160 424q12-7 24 0t24 0"/><path d="M330 428q10-6 20 0t20 0"/></g>
+    <g transform="translate(0 -76)"><path d="M-300 520H700V860H-300z" fill="#8a5a34"/><path d="M-300 512H700v18H-300z" fill="#fffaf0"/><path d="M-300 530H700v330H-300z" fill="#4fb868"/><path d="M-300 530H700v12H-300z" fill="#2f8f50"/>
+    <g fill="#45ab5e"><path d="M20 530h44l-58 330h-60zM120 530h44l-29 330H75zM220 530h44l14 330h-60zM320 530h44l58 330h-60z"/></g>
+    <ellipse cx="236" cy="566" rx="24" ry="7" fill="#0c2a2b"/><path d="M236 566V452" stroke="#fffaf0" stroke-width="5" stroke-linecap="round"/><path d="M239 454l46 15-46 17z" fill="#ff5a3c"/>
+    <g transform="translate(-8 -34)"><ellipse cx="136" cy="590" rx="22" ry="6" fill="#1f6f45" opacity=".6"/><circle cx="128" cy="573" r="18" fill="#fff"/><path d="M128 591a18 18 0 0 0 17-24q-4 18-28 20 5 4 11 4z" fill="#cfe3e6"/></g></g>
+  </svg>
+  <div class="top"><h1>Pier Putt</h1><p>45 holes, from the harbour to the stars</p></div>
+  <div class="foot">
+    <button id="soloBtn" class="big">Play solo</button>
+    <button id="friendsBtn" class="big alt">Play with friends</button>
+    <button id="ballBtn" class="pill"><span id="ballPic"></span><b id="starCount"></b></button>
+  </div>
+</main>
+
+<div id="sheetWrap" hidden><section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"></section></div>
+
+<script src="js/config.js"></script>
+<script src="vendor/three.min.js"></script>
+<script src="js/holes.js"></script>
+<script src="js/physics.js"></script>
+<script src="js/balls.js"></script>
+<script src="js/flat.js"></script>
+<script src="js/kit.js"></script>
+<script src="js/props.js"></script>
+<script src="js/looks.js"></script>
+<script src="js/view.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/net.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+// node soak.js : replays on many holes in a row, watching the graphics memory
+(async()=>{setTimeout(()=>{console.log("TIMEOUT");process.exit(2)},105000);const L=require("./lib"),port=9100+(Math.random()*700|0);await L.serve(port);const b=await L.launch(),p=await L.phone(b,"w",{width:390,height:664});await p.goto(`http://127.0.0.1:${port}/golf/`);await p.tap("#soloBtn");await p.tap("#startBtn");
+for(let i=0;i<7;i++){await L.playHole(p,{});await p.waitForSelector("#watchBtn",{timeout:9000});await p.tap("#watchBtn");await p.waitForTimeout(1200);await p.touchscreen.tap(200,300);await p.waitForTimeout(200);console.log(i+1,JSON.stringify(await p.evaluate(()=>({...PP.game.scene.r.info.memory,course:PP.game.S.course,score:PP.game.S.scores.join()}))));await p.tap("#nextBtn");}
+console.log(p.errs);process.exit(0)})()

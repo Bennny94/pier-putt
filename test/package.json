@@ -1,0 +1,16 @@
+{
+  "name": "pier-putt-tests",
+  "private": true,
+  "dependencies": {
+    "@sparticuz/chromium": "^158.0.1",
+    "aedes": "^2.2.1",
+    "esbuild": "^0.28.2",
+    "jsqr": "^1.4.0",
+    "mqtt": "^5.18.1",
+    "pngjs": "^7.0.0",
+    "qrcode-generator": "^2.0.4",
+    "three": "^0.187.0",
+    "websocket-stream": "^5.5.2",
+    "ws": "^8.23.4"
+  }
+}

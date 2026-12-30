@@ -1,0 +1,5 @@
+const C=require("./core"),{P}=C;const only=process.argv.slice(2).map(Number);const fs=require("fs");
+P.HOLES.forEach((h,i)=>{if(only.length&&!only.includes(i+1))return;const rnd=C.rng(11+i);const G=+process.env.G||24;const res=[];let ex="";for(let g=0;g<G;g++){const r=C.play(h,rnd);res.push(r.s);if(!g)ex=r.log.join(" ");}res.sort((a,b)=>a-b);
+ // wild shots: never stops? how long? lost balls?
+ let long=[],sp=0,n=0,bad={},esc=0;for(let g=0;g<120;g++){let b=P.newBall(h),t=rnd()*100;for(let k=0;k<8&&b.state!=="sunk";k++){P.strike(b,rnd()*7,rnd());n++;const r=C.roll(h,b,t);t=r.t;long.push(r.n/240);if(b.state==="splash"){sp++;const x=b.x,y=b.y;if(!h.ferry&&!h.tide&&!h.cannon&&!h.decks.some(d=>d.hole||d.open))esc++;P.toSafe(h,b,t);}for(const q of h.posts||[])if(Math.hypot(b.x-q.x,b.y-q.y)<q.r)bad.post=1;if(b.state==="rest"&&!b.carried&&!P.deckAt(h,b.x,b.y))bad.off=(bad.off||0)+1;}}
+ long.sort((a,b)=>a-b);console.log(`${i+1} ${h.name} par ${h.par}: ${res.join(" ")} | roll median ${long[long.length>>1].toFixed(1)}s p95 ${long[long.length*.95|0].toFixed(1)} max ${long.at(-1).toFixed(1)} | splash ${(100*sp/n).toFixed(0)}% lost ${esc} ${JSON.stringify(bad)} | ${ex}`);});

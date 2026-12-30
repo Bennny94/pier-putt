@@ -1,0 +1,5 @@
+// How the pull maps to power: same start as before for short pulls, full power before the edge, always smooth and rising.
+const fs=require("fs"),s=fs.readFileSync("../src/js/game.js","utf8"),i=s.indexOf("  function pull("),j=s.indexOf("  PP.pull = pull");const pull=new Function(s.slice(i,j)+"return pull;")();
+let worst=0,drop=0,miss=0,n=0;for(const[w,h]of[[320,568],[375,553],[390,664],[430,860]])for(let e=25;e<w/2;e+=5)for(const[x,y,dx,dy]of[[e,h/2,-1,0],[w-e,h/2,1,0],[w/2,e,0,-1],[w/2,h-e,0,1],[e,e,-.707,-.707],[w-e,h-e,.707,.707]]){n++;let last=0;for(let d=15;d<=(dx&&dy?e*1.414:e)-13;d++){const p=pull(x,y,x+dx*d,y+dy*d,w,h).power;if(p<last-1e-9)drop++;worst=Math.max(worst,p-last);last=p;}if(last<.995&&e>=40)miss++;}
+console.log(n,"starts; power ever falls:",drop,"; full power missed when starting 40px+ from an edge:",miss);
+const v=p=>40+840*Math.pow(p,1.25);for(const room of[60,100,300])console.log("room",room,[15,20,25,30,40,46].map(d=>d+"px:"+pull(195,664-room,195,664-room+d,390,664).power.toFixed(2)).join("  "));
